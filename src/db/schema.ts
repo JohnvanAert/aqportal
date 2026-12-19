@@ -36,36 +36,32 @@ export const categories = pgTable('categories', {
 
 export const articles = pgTable('articles', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-  title: text('title').notNull(),       // RU
-  titleKk: text('title_kk'),           // KK
-  titleEn: text('title_en'),           // EN
-  
+  lang: text('lang').default('ru').notNull(),
+
+  title: text('title').notNull(),
   slug: text('slug').notNull().unique(),
-  
-  content: text('content').notNull(),   // RU
-  contentKk: text('content_kk'),       // KK
-  contentEn: text('content_en'),       // EN
-  
-  summary: text('summary'),             // RU
-  summaryKk: text('summary_kk'),       // KK
-  summaryEn: text('summary_en'),       // EN
-  
+  content: text('content').notNull(),
+  summary: text('summary'),
+
+  // Старые колонки (nullable) — нужны, чтобы не терять переводы 13 старых статей
+  titleKk: text('title_kk'),
+  contentKk: text('content_kk'),
+  summaryKk: text('summary_kk'),
+  titleEn: text('title_en'),
+  contentEn: text('content_en'),
+  summaryEn: text('summary_en'),
+
   imageUrl: text('image_url'),
   imageSource: text('image_source'),
-  imageSourceKk: text('image_source_kk'),   // Источник (KK)
+  imageSourceKk: text('image_source_kk'),
   imageSourceEn: text('image_source_en'),
+
   isHero: boolean('is_hero').default(false).notNull(),
   viewsCount: integer('views_count').default(0).notNull(),
   publishedAt: timestamp('published_at').defaultNow().notNull(),
   categoryId: text('category_id').references(() => categories.id).notNull(),
-  
-  // 👈 Переносим authorId сюда, в список колонок:
   authorId: text('author_id').references(() => users.id, { onDelete: 'set null' }),
-}, (table) => ({
-  categoryIdx: index('category_idx').on(table.categoryId),
-  publishedAtIdx: index('published_at_idx').on(table.publishedAt),
-  // здесь оставляем только индексы
-}));
+});
 
 export const comments = pgTable('comments', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),

@@ -4,7 +4,7 @@ import Image from 'next/image';
 import type { Metadata } from 'next';
 import { db } from '@/src/db';
 import { articles, categories, comments, users } from '@/src/db/schema';
-import { eq, sql, desc, ne, and } from 'drizzle-orm';
+import { eq, sql, desc, ne, and, or, isNotNull } from 'drizzle-orm';
 import { Eye, ArrowLeft, Calendar, Search, User, MessageSquare, LogIn, Camera, PenTool } from 'lucide-react';
 import { getSession } from '@/src/lib/auth';
 import { cookies } from 'next/headers';
@@ -26,6 +26,51 @@ interface NewsPageProps {
   }>;
 }
 
+function normalizeLocale(raw?: string | null): Locale {
+  if (raw === 'kk' || raw === 'en' || raw === 'ru') return raw;
+  return 'ru';
+}
+
+function resolveArticleField(
+  article: {
+    lang: string;
+    title: string;
+    titleKk?: string | null;
+    titleEn?: string | null;
+    summary?: string | null;
+    summaryKk?: string | null;
+    summaryEn?: string | null;
+    content?: string | null;
+    contentKk?: string | null;
+    contentEn?: string | null;
+  },
+  field: 'title' | 'summary' | 'content',
+  currentLang: Locale
+): string {
+  const baseValue = article[field] || '';
+  if (article.lang === currentLang) {
+    return baseValue;
+  }
+  const localized = getLocalizedField(article, field, currentLang);
+  return localized || baseValue;
+}
+
+function buildLangFilter(currentLang: Locale) {
+  if (currentLang === 'kk') {
+    return or(
+      eq(articles.lang, 'kk'),
+      and(eq(articles.lang, 'ru'), isNotNull(articles.titleKk))
+    );
+  }
+  if (currentLang === 'en') {
+    return or(
+      eq(articles.lang, 'en'),
+      and(eq(articles.lang, 'ru'), isNotNull(articles.titleEn))
+    );
+  }
+  return eq(articles.lang, 'ru');
+}
+
 // 🔍 Динамические мета-теги для SEO и превью в соцсетях
 export async function generateMetadata({
   params,
@@ -33,10 +78,11 @@ export async function generateMetadata({
 }: NewsPageProps): Promise<Metadata> {
   const { slug } = await params;
   const { lang } = await searchParams;
-  const currentLang = (lang || 'ru') as Locale;
+  const currentLang = normalizeLocale(lang);
 
   const articleRows = await db
     .select({
+      lang: articles.lang,
       title: articles.title,
       titleKk: articles.titleKk,
       titleEn: articles.titleEn,
@@ -57,8 +103,10 @@ export async function generateMetadata({
     };
   }
 
-  const title = getLocalizedField(article, 'title', currentLang);
-  const description = getLocalizedField(article, 'summary', currentLang) || 'Оперативная новость на Aqparat.com.kz';
+  const title = resolveArticleField(article, 'title', currentLang);
+  const description =
+    resolveArticleField(article, 'summary', currentLang) ||
+    'Оперативная новость на Aqparat.com.kz';
 
   return {
     title,
@@ -85,14 +133,15 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
 
   const cookieStore = await cookies();
   const cookieLang = cookieStore.get('NEXT_LOCALE')?.value;
-  const currentLang = (lang || cookieLang || 'ru') as Locale;
+  const currentLang = normalizeLocale(lang || cookieLang);
 
-  const dict = dictionaries[currentLang] || dictionaries.ru;
+  const dict = dictionaries[currentLang];
 
   // 1. Ищем статью + автора + локализованные источники фото
   const articleRows = await db
     .select({
       id: articles.id,
+      lang: articles.lang,
       title: articles.title,
       titleKk: articles.titleKk,
       titleEn: articles.titleEn,
@@ -126,16 +175,18 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
     notFound();
   }
 
-  const title = getLocalizedField(article, 'title', currentLang);
-  const summary = getLocalizedField(article, 'summary', currentLang);
-  const content = getLocalizedField(article, 'content', currentLang);
+  const title = resolveArticleField(article, 'title', currentLang);
+  const summary = resolveArticleField(article, 'summary', currentLang);
+  const content = resolveArticleField(article, 'content', currentLang);
   const categoryName = getLocalizedField(
     { name: article.categoryName, nameKk: article.categoryNameKk, nameEn: article.categoryNameEn },
     'name',
     currentLang
   );
   const imageSource =
-    currentLang === 'kk'
+    article.lang === currentLang
+      ? article.imageSource
+      : currentLang === 'kk'
       ? article.imageSourceKk || article.imageSource
       : currentLang === 'en'
       ? article.imageSourceEn || article.imageSource
@@ -186,9 +237,15 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
     }
   });
 
+  const relatedConditions = [ne(articles.id, article.id), buildLangFilter(currentLang)];
+  if (article.categoryId) {
+    relatedConditions.push(eq(articles.categoryId, article.categoryId));
+  }
+
   const relatedArticles = await db
     .select({
       id: articles.id,
+      lang: articles.lang,
       title: articles.title,
       titleKk: articles.titleKk,
       titleEn: articles.titleEn,
@@ -202,11 +259,7 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
     })
     .from(articles)
     .leftJoin(categories, eq(articles.categoryId, categories.id))
-    .where(
-      article.categoryId
-        ? and(eq(articles.categoryId, article.categoryId), ne(articles.id, article.id))
-        : ne(articles.id, article.id)
-    )
+    .where(and(...relatedConditions))
     .orderBy(desc(articles.publishedAt))
     .limit(3);
 
@@ -311,7 +364,6 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
             </p>
           )}
 
-          {/* ОБЛОЖКА И БЛОК АВТОРА / ИСТОЧНИКА ПОД НЕЙ */}
           {article.imageUrl && (
             <div className="space-y-2 my-6">
               <div className="relative w-full aspect-[16/9] rounded-2xl overflow-hidden bg-gray-100 shadow-sm">
@@ -323,7 +375,6 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
                 />
               </div>
 
-              {/* 📸 ИСТОЧНИК ФОТО И АВТОР ПОД КАРТИНКОЙ */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-gray-500 px-1 gap-2">
                 {imageSource && (
                   <div className="flex items-center gap-1.5 italic">
@@ -342,7 +393,7 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
             </div>
           )}
 
-          <div 
+          <div
             className="text-gray-800 text-base md:text-lg leading-relaxed space-y-4 pt-2 [&>img]:rounded-2xl [&>img]:my-6 [&>img]:shadow-sm [&>blockquote]:border-l-4 [&>blockquote]:border-[#0096b1] [&>blockquote]:pl-4 [&>blockquote]:py-2 [&>blockquote]:italic [&>blockquote]:bg-gray-50 [&>blockquote]:rounded-r-xl"
             dangerouslySetInnerHTML={{ __html: content }}
           />
@@ -402,7 +453,7 @@ export default async function NewsDetailPage({ params, searchParams }: NewsPageP
             <h3 className="text-xl font-bold text-gray-900 mb-6">{dict.readAlso}</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {relatedArticles.map((item) => {
-                const relTitle = getLocalizedField(item, 'title', currentLang);
+                const relTitle = resolveArticleField(item, 'title', currentLang);
                 const relCat = getLocalizedField(
                   { name: item.categoryName, nameKk: item.categoryNameKk, nameEn: item.categoryNameEn },
                   'name',

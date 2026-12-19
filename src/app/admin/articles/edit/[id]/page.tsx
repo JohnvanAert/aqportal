@@ -3,7 +3,19 @@
 import { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, AlertCircle, Upload, Loader2, Languages, Camera, UserCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+  Upload,
+  Loader2,
+  Languages,
+  Camera,
+  UserCheck,
+} from 'lucide-react';
+import TiptapEditor from '@/src/components/TiptapEditor';
+
+type Lang = 'ru' | 'kk' | 'en';
 
 interface Category {
   id: string;
@@ -18,33 +30,89 @@ interface UserItem {
   email: string;
 }
 
-export default function EditArticlePage({ params }: { params: Promise<{ id: string }> }) {
+const LABELS: Record<
+  Lang,
+  {
+    banner: string;
+    titleLabel: string;
+    titlePlaceholder: string;
+    summaryLabel: string;
+    summaryPlaceholder: string;
+    contentLabel: string;
+    photoSourceLabel: string;
+    photoSourcePlaceholder: string;
+    submit: string;
+    submitting: string;
+    success: string;
+    validationError: string;
+  }
+> = {
+  ru: {
+    banner: 'Редактирование новости на русском языке',
+    titleLabel: 'Заголовок статьи (RU)',
+    titlePlaceholder: 'Введите заголовок...',
+    summaryLabel: 'Краткое описание (Summary RU)',
+    summaryPlaceholder: 'Краткое содержание...',
+    contentLabel: 'Полный текст статьи (RU)',
+    photoSourceLabel: 'Источник фотографии (RU)',
+    photoSourcePlaceholder: 'Например: Пресс-служба / Pixabay',
+    submit: 'Сохранить изменения (RU)',
+    submitting: 'Сохранение...',
+    success: 'Изменения на русском языке сохранены!',
+    validationError: 'Заполните заголовок, краткое описание и текст статьи!',
+  },
+  kk: {
+    banner: 'Жаңалықты қазақ тілінде өңдеу',
+    titleLabel: 'Мақаланың тақырыбы (KK)',
+    titlePlaceholder: 'Тақырып...',
+    summaryLabel: 'Қысқаша сипаттамасы (Summary KK)',
+    summaryPlaceholder: 'Қысқаша мазмұны...',
+    contentLabel: 'Мақаланың толық мәтіні (KK)',
+    photoSourceLabel: 'Фото көзі (KK)',
+    photoSourcePlaceholder: 'Мысалы: Әкімдіктің баспасөз қызметі',
+    submit: 'Өзгерістерді сақтау (KK)',
+    submitting: 'Сақталуда...',
+    success: 'Қазақ тіліндегі өзгерістер сақталды!',
+    validationError: 'Тақырыбын, қысқаша сипаттамасын және толық мәтінін толтырыңыз!',
+  },
+  en: {
+    banner: 'Editing article in English',
+    titleLabel: 'Article Title (EN)',
+    titlePlaceholder: 'Article title...',
+    summaryLabel: 'Summary (EN)',
+    summaryPlaceholder: 'Short summary...',
+    contentLabel: 'Full Article Content (EN)',
+    photoSourceLabel: 'Photo Source (EN)',
+    photoSourcePlaceholder: 'For example: Press Service',
+    submit: 'Save Changes (EN)',
+    submitting: 'Saving...',
+    success: 'English changes saved!',
+    validationError: 'Please fill in the title, summary, and full content!',
+  },
+};
+
+function normalizeLang(raw?: string | null): Lang {
+  if (raw === 'kk' || raw === 'en' || raw === 'ru') return raw;
+  return 'ru';
+}
+
+export default function EditArticlePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const router = useRouter();
   const { id: articleId } = use(params);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [usersList, setUsersList] = useState<UserItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'RU' | 'KK' | 'EN'>('RU');
+  const [lang, setLang] = useState<Lang>('ru');
 
-  // Поля на русском языке
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
   const [imageSource, setImageSource] = useState('');
 
-  // Поля на казахском языке
-  const [titleKk, setTitleKk] = useState('');
-  const [summaryKk, setSummaryKk] = useState('');
-  const [contentKk, setContentKk] = useState('');
-  const [imageSourceKk, setImageSourceKk] = useState('');
-
-  // Поля на английском языке
-  const [titleEn, setTitleEn] = useState('');
-  const [summaryEn, setSummaryEn] = useState('');
-  const [contentEn, setContentEn] = useState('');
-  const [imageSourceEn, setImageSourceEn] = useState('');
-
-  // Общие свойства
   const [categoryId, setCategoryId] = useState('');
   const [authorId, setAuthorId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -56,10 +124,14 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const t = LABELS[lang];
+
   useEffect(() => {
     Promise.all([
       fetch('/api/admin/categories').then((r) => r.json()),
-      fetch('/api/admin/users').then((r) => r.json()).catch(() => ({ users: [] })),
+      fetch('/api/admin/users')
+        .then((r) => r.json())
+        .catch(() => ({ users: [] })),
       fetch(`/api/admin/articles/${articleId}`).then((r) => r.json()),
     ])
       .then(([catData, userData, artData]) => {
@@ -67,26 +139,23 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
         if (userData.users) setUsersList(userData.users);
         if (artData.article) {
           const art = artData.article;
-          // RU
+          const artLang = normalizeLang(art.lang);
+
+          setLang(artLang);
           setTitle(art.title || '');
           setSummary(art.summary || '');
           setContent(art.content || '');
-          setImageSource(art.imageSource || '');
-          // KK
-          setTitleKk(art.titleKk || art.title_kk || '');
-          setSummaryKk(art.summaryKk || art.summary_kk || '');
-          setContentKk(art.contentKk || art.content_kk || '');
-          setImageSourceKk(art.imageSourceKk || art.image_source_kk || '');
-          // EN
-          setTitleEn(art.titleEn || art.title_en || '');
-          setSummaryEn(art.summaryEn || art.summary_en || '');
-          setContentEn(art.contentEn || art.content_en || '');
-          setImageSourceEn(art.imageSourceEn || art.image_source_en || '');
-          // Общие
+          setImageSource(
+            artLang === 'kk'
+              ? art.imageSourceKk || art.image_source_kk || art.imageSource || ''
+              : artLang === 'en'
+              ? art.imageSourceEn || art.image_source_en || art.imageSource || ''
+              : art.imageSource || ''
+          );
           setCategoryId(art.categoryId || '');
           setAuthorId(art.authorId || '');
           setImageUrl(art.imageUrl || '');
-          setIsHero(art.isHero || false);
+          setIsHero(Boolean(art.isHero));
         }
       })
       .catch(() => setError('Не удалось загрузить данные статьи'))
@@ -133,20 +202,7 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
     setSuccess('');
 
     if (!title.trim() || !summary.trim() || !content.trim()) {
-      setError('Заполните все обязательные поля на русском языке!');
-      setActiveTab('RU');
-      return;
-    }
-
-    if (!titleKk.trim() || !summaryKk.trim() || !contentKk.trim()) {
-      setError('Заполните все обязательные поля на казахском языке!');
-      setActiveTab('KK');
-      return;
-    }
-
-    if (!titleEn.trim() || !summaryEn.trim() || !contentEn.trim()) {
-      setError('Заполните все обязательные поля на английском языке!');
-      setActiveTab('EN');
+      setError(t.validationError);
       return;
     }
 
@@ -157,21 +213,11 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          lang,
           title: title.trim(),
           summary: summary.trim(),
           content: content.trim(),
           imageSource: imageSource.trim() || null,
-
-          titleKk: titleKk.trim(),
-          summaryKk: summaryKk.trim(),
-          contentKk: contentKk.trim(),
-          imageSourceKk: imageSourceKk.trim() || null,
-
-          titleEn: titleEn.trim(),
-          summaryEn: summaryEn.trim(),
-          contentEn: contentEn.trim(),
-          imageSourceEn: imageSourceEn.trim() || null,
-
           categoryId,
           authorId: authorId || null,
           imageUrl: imageUrl || null,
@@ -184,7 +230,7 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
       if (!res.ok) {
         setError(data.error || 'Ошибка обновления статьи');
       } else {
-        setSuccess('Изменения успешно сохранены на всех 3 языках!');
+        setSuccess(t.success);
         setTimeout(() => {
           router.push('/admin');
           router.refresh();
@@ -205,10 +251,6 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const isRuComplete = Boolean(title.trim() && summary.trim() && content.trim());
-  const isKkComplete = Boolean(titleKk.trim() && summaryKk.trim() && contentKk.trim());
-  const isEnComplete = Boolean(titleEn.trim() && summaryEn.trim() && contentEn.trim());
-
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-4xl mx-auto">
@@ -224,42 +266,26 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
             <h1 className="text-2xl font-bold text-gray-900">Редактирование новости</h1>
 
             <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200">
-              <button
-                type="button"
-                onClick={() => setActiveTab('RU')}
-                className={`flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
-                  activeTab === 'RU'
-                    ? 'bg-[#0096b1] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-black'
-                }`}
-              >
-                Русский <span className="text-red-400">*</span>
-                {isRuComplete && <span className="text-green-300 ml-1">✓</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('KK')}
-                className={`flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
-                  activeTab === 'KK'
-                    ? 'bg-[#0096b1] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-black'
-                }`}
-              >
-                Қазақша <span className="text-red-400">*</span>
-                {isKkComplete && <span className="text-green-300 ml-1">✓</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('EN')}
-                className={`flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
-                  activeTab === 'EN'
-                    ? 'bg-[#0096b1] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-black'
-                }`}
-              >
-                English <span className="text-red-400">*</span>
-                {isEnComplete && <span className="text-green-300 ml-1">✓</span>}
-              </button>
+              {(
+                [
+                  { code: 'ru', label: 'Русский' },
+                  { code: 'kk', label: 'Қазақша' },
+                  { code: 'en', label: 'English' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => setLang(item.code)}
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition ${
+                    lang === item.code
+                      ? 'bg-[#0096b1] text-white shadow-sm'
+                      : 'text-gray-600 hover:text-black'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -278,7 +304,6 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
           )}
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Общие свойства: Категория, Автор, Обложка */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-gray-50 rounded-2xl border border-gray-200">
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
@@ -289,11 +314,19 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
                   onChange={(e) => setCategoryId(e.target.value)}
                   className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
                 >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
+                  {categories.map((cat) => {
+                    const categoryName =
+                      lang === 'kk'
+                        ? cat.nameKk || cat.name
+                        : lang === 'en'
+                        ? cat.nameEn || cat.name
+                        : cat.name;
+                    return (
+                      <option key={cat.id} value={cat.id}>
+                        {categoryName}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -340,203 +373,61 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
               </div>
             </div>
 
-            {/* ВКЛАДКА: РУССКИЙ ЯЗЫК */}
-            {activeTab === 'RU' && (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between bg-cyan-50 border border-[#0096b1]/20 px-4 py-2.5 rounded-xl">
-                  <span className="text-xs font-bold text-[#0096b1] flex items-center gap-1.5">
-                    <Languages className="w-4 h-4" /> Контент на русском языке
-                  </span>
-                </div>
+            <div className="flex items-center justify-between bg-cyan-50 border border-[#0096b1]/20 px-4 py-2.5 rounded-xl">
+              <span className="text-xs font-bold text-[#0096b1] flex items-center gap-1.5">
+                <Languages className="w-4 h-4" /> {t.banner}
+              </span>
+            </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Заголовок статьи (RU) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Введите заголовок..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
+                {t.titleLabel} <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t.titlePlaceholder}
+                className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
+              />
+            </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2 flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-[#0096b1]" /> Источник фотографии (RU)
-                  </label>
-                  <input
-                    type="text"
-                    value={imageSource}
-                    onChange={(e) => setImageSource(e.target.value)}
-                    placeholder="Например: Пресс-служба / Pixabay"
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase mb-2 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-[#0096b1]" /> {t.photoSourceLabel}
+              </label>
+              <input
+                type="text"
+                value={imageSource}
+                onChange={(e) => setImageSource(e.target.value)}
+                placeholder={t.photoSourcePlaceholder}
+                className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
+              />
+            </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Краткое описание (Summary RU) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={summary}
-                    onChange={(e) => setSummary(e.target.value)}
-                    placeholder="Краткое содержание..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
+                {t.summaryLabel} <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                placeholder={t.summaryPlaceholder}
+                className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
+              />
+            </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Полный текст статьи (RU) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={8}
-                    required
-                    value={content}
-                    onChange={(e) => setContent(e.target.value)}
-                    placeholder="Текст новости..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* ВКЛАДКА: КАЗАХСКИЙ ЯЗЫК */}
-            {activeTab === 'KK' && (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between bg-cyan-50 border border-[#0096b1]/20 px-4 py-2.5 rounded-xl">
-                  <span className="text-xs font-bold text-[#0096b1] flex items-center gap-1.5">
-                    <Languages className="w-4 h-4" /> Қазақ тіліндегі мазмұны
-                  </span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Мақаланың тақырыбы (KK) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={titleKk}
-                    onChange={(e) => setTitleKk(e.target.value)}
-                    placeholder="Тақырып..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2 flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-[#0096b1]" /> Фото көзі (KK)
-                  </label>
-                  <input
-                    type="text"
-                    value={imageSourceKk}
-                    onChange={(e) => setImageSourceKk(e.target.value)}
-                    placeholder="Мысалы: Әкімдіктің баспасөз қызметі"
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Қысқаша сипаттамасы (Summary KK) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={summaryKk}
-                    onChange={(e) => setSummaryKk(e.target.value)}
-                    placeholder="Қысқаша мазмұны..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Мақаланың толық мәтіні (KK) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={8}
-                    required
-                    value={contentKk}
-                    onChange={(e) => setContentKk(e.target.value)}
-                    placeholder="Толық мәтіні..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* ВКЛАДКА: АНГЛИЙСКИЙ ЯЗЫК */}
-            {activeTab === 'EN' && (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between bg-cyan-50 border border-[#0096b1]/20 px-4 py-2.5 rounded-xl">
-                  <span className="text-xs font-bold text-[#0096b1] flex items-center gap-1.5">
-                    <Languages className="w-4 h-4" /> Content in English
-                  </span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Article Title (EN) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={titleEn}
-                    onChange={(e) => setTitleEn(e.target.value)}
-                    placeholder="Article title..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2 flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-[#0096b1]" /> Photo Source (EN)
-                  </label>
-                  <input
-                    type="text"
-                    value={imageSourceEn}
-                    onChange={(e) => setImageSourceEn(e.target.value)}
-                    placeholder="For example: Press Service"
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Summary (EN) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={summaryEn}
-                    onChange={(e) => setSummaryEn(e.target.value)}
-                    placeholder="Short summary..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-2">
-                    Full Article Content (EN) <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    rows={8}
-                    required
-                    value={contentEn}
-                    onChange={(e) => setContentEn(e.target.value)}
-                    placeholder="Full content..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#0096b1]"
-                  />
-                </div>
-              </div>
-            )}
+            <div>
+              <TiptapEditor
+                label={t.contentLabel}
+                required
+                value={content}
+                onChange={setContent}
+              />
+            </div>
 
             <div className="flex items-center gap-3 bg-gray-50 p-4 rounded-xl border border-gray-200">
               <input
@@ -547,7 +438,7 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
                 className="w-5 h-5 text-[#0096b1] rounded focus:ring-0 cursor-pointer"
               />
               <label htmlFor="isHero" className="text-sm font-semibold text-gray-800 cursor-pointer">
-                Сделать главной новостью на главной странице (Hero)
+                Сделать главной новостью для выбранного языка (Hero)
               </label>
             </div>
 
@@ -556,7 +447,7 @@ export default function EditArticlePage({ params }: { params: Promise<{ id: stri
               disabled={submitting}
               className="w-full bg-[#0096b1] hover:bg-[#007b92] text-white font-bold py-3.5 rounded-xl transition duration-200 shadow-md text-sm disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Сохранение...' : 'Сохранить изменения (RU / KK / EN)'}
+              {submitting ? t.submitting : t.submit}
             </button>
           </form>
         </div>

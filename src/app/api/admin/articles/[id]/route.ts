@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/src/db';
 import { articles } from '@/src/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getSession } from '@/src/lib/auth';
+
+const VALID_LANGS = ['ru', 'kk', 'en'] as const;
+type ArticleLang = (typeof VALID_LANGS)[number];
 
 // 1. Получение статьи
 export async function GET(
@@ -38,23 +41,48 @@ export async function PUT(
     }
 
     const { id } = await params;
-    const { title, content, summary, categoryId, imageUrl, isHero } = await req.json();
+    const { lang, title, content, summary, categoryId, imageUrl, imageSource, isHero } =
+      await req.json();
 
-    if (!title || !content || !categoryId) {
+    if (!title?.trim() || !content?.trim() || !categoryId) {
       return NextResponse.json({ error: 'Заполните обязательные поля' }, { status: 400 });
     }
 
-    if (isHero) {
-      await db.update(articles).set({ isHero: false }).where(eq(articles.isHero, true));
+    const currentArticle = await db.query.articles.findFirst({
+      where: eq(articles.id, id),
+    });
+
+    if (!currentArticle) {
+      return NextResponse.json({ error: 'Статья не найдена' }, { status: 404 });
     }
+
+    const nextLang: ArticleLang = VALID_LANGS.includes(lang)
+      ? lang
+      : (VALID_LANGS.includes(currentArticle.lang as ArticleLang)
+          ? (currentArticle.lang as ArticleLang)
+          : 'ru');
+
+    if (isHero) {
+      await db
+        .update(articles)
+        .set({ isHero: false })
+        .where(and(eq(articles.isHero, true), eq(articles.lang, nextLang)));
+    }
+
+    const trimmedTitle = title.trim();
+    const trimmedContent = content.trim();
+    const trimmedSummary = summary ? summary.trim() : null;
+    const trimmedSource = imageSource !== undefined ? (imageSource?.trim() || null) : currentArticle.imageSource;
 
     const [updatedArticle] = await db
       .update(articles)
       .set({
-        title,
-        content,
-        summary: summary || null,
+        lang: nextLang,
+        title: trimmedTitle,
+        content: trimmedContent,
+        summary: trimmedSummary,
         imageUrl: imageUrl || null,
+        imageSource: trimmedSource,
         categoryId,
         isHero: Boolean(isHero),
       })
